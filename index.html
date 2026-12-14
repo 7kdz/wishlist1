@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+
+  <title>Wishlist</title>
+
+  <!-- APP WEB -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#f7f7f7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-apple-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Wishlist" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+
+  <script src="./config.js"></script>
+  <!-- Respaldo: solo se usa si Supabase no está configurado -->
+  <script src="./data.js"></script>
+</head>
+
+<body>
+
+  <div class="wrapper">
+
+    <!-- HEADER -->
+    <header>
+
+      <div class="title">
+        <h1>Wishlist</h1>
+        <p>Lista personal de compras y objetivos.</p>
+      </div>
+
+      <div class="controls">
+
+        <!-- BUSCADOR -->
+        <div class="search-wrapper">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-4-4"></path>
+          </svg>
+
+          <input class="search" id="searchInput" type="text" placeholder="Buscar producto..." autocomplete="off" />
+
+          <button class="search-clear" id="searchClear" type="button" aria-label="Borrar búsqueda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M18 6L6 18"></path>
+              <path d="M6 6L18 18"></path>
+            </svg>
+          </button>
+        </div>
+
+
+        <!-- SELECT PERSONALIZADO -->
+        <div class="custom-select" id="customSelect">
+
+          <div class="select-trigger" id="selectTrigger" tabindex="0">
+
+            <div class="select-trigger-left">
+
+              <div class="select-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M4 6h16"></path>
+                  <path d="M7 12h10"></path>
+                  <path d="M10 18h4"></path>
+                </svg>
+              </div>
+
+              <div class="select-text">
+                <span class="select-label">FILTRAR POR</span>
+                <span class="select-value" id="selectValue">Todas</span>
+              </div>
+
+            </div>
+
+            <svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m6 9 6 6 6-6"></path>
+            </svg>
+
+          </div>
+
+          <!-- LAS OPCIONES SE CREAN CON JS -->
+          <div class="select-menu" id="selectMenu"></div>
+
+        </div>
+
+      </div>
+
+    </header>
+
+
+    <!-- ESTADÍSTICAS -->
+    <div class="stats">
+
+      <div class="stat">
+        <span>Productos visibles</span>
+        <strong id="visibleProducts">0</strong>
+      </div>
+
+      <div class="stat">
+        <span>Valor total</span>
+        <strong id="statsTotal">$0</strong>
+      </div>
+
+      <div class="stat">
+        <span>Categoría</span>
+        <strong id="currentCategory">Todas</strong>
+      </div>
+
+    </div>
+
+
+    <!-- PRODUCTOS -->
+    <div class="cart-container" id="cart">
+      <div class="cart-item skeleton"></div>
+      <div class="cart-item skeleton"></div>
+      <div class="cart-item skeleton"></div>
+      <div class="cart-item skeleton"></div>
+    </div>
+
+    <div class="empty-state" id="emptyState" hidden>
+      No hay productos que coincidan.
+    </div>
+
+
+    <!-- TOTAL -->
+    <div class="checkout">
+
+      <div class="total" id="totalAmount">Total: $0</div>
+
+      <button class="checkout-btn" type="button">Ver objetivos</button>
+
+    </div>
+
+  </div>
+
+
+  <!-- MODAL -->
+  <div id="productModal" class="modal">
+
+    <div class="modal-content">
+
+      <div class="modal-header">
+
+        <div id="modalTitle" class="modal-title">Productos</div>
+
+        <button id="closeModalBtn" class="modal-close" type="button" aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 6L6 18"></path>
+            <path d="M6 6L18 18"></path>
+          </svg>
+        </button>
+
+      </div>
+
+      <div class="modal-body">
+        <div id="modalProducts" class="modal-products"></div>
+      </div>
+
+    </div>
+
+  </div>
+
+
+  <script type="module">
+    import {
+      readCache,
+      formatCurrency,
+      esc,
+      imgTag,
+      buildEntries,
+      registerSW,
+    } from "./js/utils.js";
+
+    registerSW("./sw.js");
+
+    // ======================================================
+    // ELEMENTOS
+    // ======================================================
+
+    const cart = document.getElementById("cart");
+    const emptyState = document.getElementById("emptyState");
+    const searchInput = document.getElementById("searchInput");
+    const searchClear = document.getElementById("searchClear");
+
+    const totalDisplay = document.getElementById("totalAmount");
+    const statsTotal = document.getElementById("statsTotal");
+    const visibleProducts = document.getElementById("visibleProducts");
+    const currentCategory = document.getElementById("currentCategory");
+
+    const customSelect = document.getElementById("customSelect");
+    const selectTrigger = document.getElementById("selectTrigger");
+    const selectMenu = document.getElementById("selectMenu");
+    const selectValue = document.getElementById("selectValue");
+
+    const modal = document.getElementById("productModal");
+    const modalProducts = document.getElementById("modalProducts");
+    const modalTitle = document.getElementById("modalTitle");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+
+
+    // ======================================================
+    // ESTADO
+    // ======================================================
+
+    let state = { categories: [], products: [], groups: [] };
+    let labels = { all: "Todas" };
+    let selectedCategory = "all";
+
+
+    // ======================================================
+    // CARGA DE DATOS
+    //   1. Supabase (si config.js tiene datos)
+    //   2. Última copia guardada (para abrir sin internet)
+    //   3. data.js (modo antiguo)
+    // ======================================================
+
+    const cfg = window.WISHLIST_CONFIG || {};
+    const useSupabase = Boolean(cfg.supabaseUrl && cfg.supabaseKey);
+
+    function legacyData() {
+      const products = typeof PRODUCTOS !== "undefined" ? PRODUCTOS : [];
+
+      const categories = [
+        ["glauser", "Glauser"], ["mercadolibre", "MercadoLibre"], ["apple", "Apple"],
+        ["adidas", "Adidas"], ["yamaha", "Yamaha"], ["honda", "Honda"], ["jbl", "JBL"],
+        ["hp", "HP"], ["unknown", "No original"],
+      ].map(([slug, label]) => ({ slug, label }));
+
+      const groups = [
+        { id: 1, nombre: "AirPods", collage: false, ids: [3, 4] },
+        { id: 2, nombre: "Licras", collage: false, ids: [11, 12] },
+        { id: 3, nombre: "Tenis de entrenamiento Dropset Control", collage: false, ids: [20, 21] },
+        { id: 4, nombre: "Tenis Rapidmove Go M", collage: false, ids: [22, 23] },
+      ];
+
+      return {
+        categories,
+        groups,
+        products: products.map(p => ({
+          ...p,
+          group_id: groups.find(g => g.ids.includes(p.id))?.id ?? null,
+        })),
+      };
+    }
+
+    async function init() {
+      if (!useSupabase) {
+        setData(legacyData());
+        return;
+      }
+
+      // Mostrar al instante lo último guardado, luego actualizar
+      const cached = readCache();
+      if (cached) setData(cached);
+
+      try {
+        const { fetchAll } = await import("./js/store.js");
+        setData(await fetchAll());
+      } catch (error) {
+        console.warn("No se pudo cargar desde Supabase:", error);
+        if (!cached) setData(legacyData());
+      }
+    }
+
+    function setData(data) {
+      state = data;
+
+      labels = { all: "Todas" };
+      data.categories.forEach(c => { labels[c.slug] = c.label; });
+
+      if (selectedCategory !== "all" && !labels[selectedCategory]) {
+        selectedCategory = "all";
+      }
+
+      renderCategoryMenu();
+      renderCart();
+      updateCartDisplay();
+    }
+
+
+    // ======================================================
+    // SELECT DE CATEGORÍAS
+    // ======================================================
+
+    function renderCategoryMenu() {
+      selectMenu.innerHTML = "";
+
+      const options = [
+        { slug: "all", label: "Todas", count: state.products.length },
+        ...state.categories.map(c => ({
+          ...c,
+          count: state.products.filter(p => p.categoria === c.slug).length,
+        })),
+      ];
+
+      options.forEach(category => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "select-option";
+        option.dataset.value = category.slug;
+
+        if (category.slug === selectedCategory) option.classList.add("active");
+
+        option.innerHTML = `
+          <span class="option-left">
+            <span class="option-dot"></span>
+            <span>${esc(category.label)}</span>
+          </span>
+          <span class="option-count">${category.count}</span>
+        `;
+
+        option.addEventListener("click", () => {
+          selectedCategory = category.slug;
+          selectValue.textContent = category.label;
+
+          selectMenu.querySelectorAll(".select-option")
+            .forEach(o => o.classList.remove("active"));
+          option.classList.add("active");
+
+          customSelect.classList.remove("open");
+          updateCartDisplay();
+        });
+
+        selectMenu.appendChild(option);
+      });
+
+      selectValue.textContent = labels[selectedCategory] || "Todas";
+    }
+
+    selectTrigger.addEventListener("click", () => {
+      customSelect.classList.toggle("open");
+    });
+
+    document.addEventListener("click", event => {
+      if (!customSelect.contains(event.target)) customSelect.classList.remove("open");
+    });
+
+    selectTrigger.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        customSelect.classList.toggle("open");
+      }
+      if (event.key === "Escape") customSelect.classList.remove("open");
+    });
+
+
+    // ======================================================
+    // MODAL
+    // ======================================================
+
+    function openModal() {
+      modal.classList.add("active");
+      document.body.classList.add("modal-open");
+    }
+
+    function closeModal() {
+      modal.classList.remove("active");
+      document.body.classList.remove("modal-open");
+    }
+
+    closeModalBtn.addEventListener("click", closeModal);
+
+    modal.addEventListener("click", event => {
+      if (event.target === modal) closeModal();
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeModal();
+    });
+
+    function openGroup(entry) {
+      modalTitle.textContent = entry.group.nombre;
+      modalProducts.innerHTML = "";
+
+      entry.members.forEach((product, i) => {
+        const card = createCartItem(product);
+        card.style.setProperty("--i", i);
+        modalProducts.appendChild(card);
+      });
+
+      openModal();
+    }
+
+
+    // ======================================================
+    // TARJETAS
+    // ======================================================
+
+    function openLink(url) {
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+    }
+
+    function createCartItem(product) {
+      const item = document.createElement("div");
+      item.className = "cart-item";
+
+      item.dataset.source = product.categoria || "";
+      item.dataset.price = product.precio;
+      item.dataset.name = product.nombre.toLowerCase();
+
+      item.innerHTML = `
+        ${imgTag(product.imagen, product.nombre)}
+        <div class="item-title">${esc(product.nombre)}</div>
+        <div class="item-source">${esc(labels[product.categoria] || product.categoria || "Sin categoría")}</div>
+        <div class="item-price">${formatCurrency(product.precio)}</div>
+      `;
+
+      item.addEventListener("click", () => openLink(product.link));
+
+      return item;
+    }
+
+    function createGroupCard(entry) {
+      const { group, members, minPrice } = entry;
+      const first = members[0];
+
+      const item = document.createElement("div");
+      item.className = "cart-item";
+
+      item.dataset.source = first.categoria || "";
+      item.dataset.price = minPrice;
+      item.dataset.name = [group.nombre, ...members.map(m => m.nombre)].join(" ").toLowerCase();
+
+      const imageHTML = group.collage
+        ? `<div class="group-image">
+             ${imgTag(members[0].imagen, members[0].nombre, "")}
+             ${imgTag(members[1].imagen, members[1].nombre, "")}
+           </div>`
+        : imgTag(first.imagen, first.nombre);
+
+      item.innerHTML = `
+        ${imageHTML}
+        <div class="item-title">${esc(group.nombre)}</div>
+        <div class="item-source">${members.length} variantes disponibles</div>
+        <div class="item-price">Desde ${formatCurrency(minPrice)}</div>
+      `;
+
+      item.addEventListener("click", () => openGroup(entry));
+
+      return item;
+    }
+
+
+    // ======================================================
+    // RENDER
+    // ======================================================
+
+    function renderCart() {
+      cart.innerHTML = "";
+
+      buildEntries(state.products, state.groups).forEach((entry, i) => {
+        const card = entry.type === "group"
+          ? createGroupCard(entry)
+          : createCartItem(entry.product);
+
+        card.style.setProperty("--i", Math.min(i, 16));
+        cart.appendChild(card);
+      });
+    }
+
+    function updateCartDisplay() {
+      const items = cart.querySelectorAll(".cart-item");
+      const search = searchInput.value.toLowerCase().trim();
+
+      let total = 0;
+      let count = 0;
+
+      items.forEach(item => {
+        const visible =
+          (selectedCategory === "all" || item.dataset.source === selectedCategory) &&
+          item.dataset.name.includes(search);
+
+        item.style.display = visible ? "" : "none";
+
+        if (visible) {
+          total += Number(item.dataset.price) || 0;
+          count++;
+        }
+      });
+
+      totalDisplay.textContent = `Total: ${formatCurrency(total)}`;
+      statsTotal.textContent = formatCurrency(total);
+      visibleProducts.textContent = count;
+      currentCategory.textContent = labels[selectedCategory] || selectedCategory;
+
+      emptyState.hidden = count > 0 || items.length === 0;
+    }
+
+
+    // ======================================================
+    // BUSCADOR
+    // ======================================================
+
+    searchInput.addEventListener("input", () => {
+      updateCartDisplay();
+      searchInput.parentElement.classList.toggle("has-text", searchInput.value.length > 0);
+    });
+
+    searchClear.addEventListener("click", () => {
+      searchInput.value = "";
+      searchInput.parentElement.classList.remove("has-text");
+      updateCartDisplay();
+      searchInput.focus();
+    });
+
+
+    // ======================================================
+    // INICIAR
+    // ======================================================
+
+    init();
+  </script>
+
+</body>
+
+</html>

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="noindex, nofollow" />
+
+  <title>Wishlist · Panel</title>
+
+  <!-- APP WEB -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#f7f7f7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/png" sizes="192x192" href="../icons/admin-192.png" />
+  <link rel="apple-touch-icon" href="../icons/admin-apple-180.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Panel" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="../styles.css" />
+  <link rel="stylesheet" href="./admin.css" />
+
+  <script src="../config.js"></script>
+</head>
+
+<body>
+
+  <!-- =====================================================
+       CARGANDO
+  ====================================================== -->
+  <div class="view center-view" id="bootView">
+    <div class="spinner big"></div>
+  </div>
+
+
+  <!-- =====================================================
+       FALTA CONFIGURAR
+  ====================================================== -->
+  <div class="view center-view" id="setupView" hidden>
+    <div class="auth-card">
+      <div class="auth-logo"><img src="../icons/admin-192.png" alt="" /></div>
+      <h1>Falta conectar Supabase</h1>
+      <p class="muted">
+        Abre <code>config.js</code> en la raíz del repositorio y pega tu
+        <b>Project URL</b> y tu clave <b>publishable</b> (o <b>anon</b>).
+        Los pasos completos están en <code>GUIA.md</code>.
+      </p>
+    </div>
+  </div>
+
+
+  <!-- =====================================================
+       LOGIN
+  ====================================================== -->
+  <div class="view center-view" id="loginView" hidden>
+    <form class="auth-card" id="loginForm" autocomplete="on">
+      <div class="auth-logo"><img src="../icons/admin-192.png" alt="" /></div>
+      <h1>Panel</h1>
+      <p class="muted">Inicia sesión para administrar tu wishlist.</p>
+
+      <label class="field">
+        <span>Correo</span>
+        <input class="input" type="email" name="email" id="loginEmail" autocomplete="username" required />
+      </label>
+
+      <label class="field">
+        <span>Contraseña</span>
+        <div class="input-wrap">
+          <input class="input" type="password" name="password" id="loginPassword" autocomplete="current-password" required />
+          <button class="input-action" type="button" id="togglePassword" aria-label="Mostrar contraseña">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </label>
+
+      <p class="form-error" id="loginError" hidden></p>
+
+      <button class="btn btn-primary btn-block" type="submit" id="loginBtn">Entrar</button>
+    </form>
+  </div>
+
+
+  <!-- =====================================================
+       APP
+  ====================================================== -->
+  <div class="view" id="appView" hidden>
+    <div class="wrapper">
+
+      <header>
+        <div class="title">
+          <h1>Panel</h1>
+          <p id="sessionInfo">Administra tu wishlist.</p>
+        </div>
+
+        <div class="controls">
+          <a class="btn" href="../" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            Ver sitio
+          </a>
+          <button class="btn icon-only" type="button" id="logoutBtn" aria-label="Cerrar sesión" title="Cerrar sesión">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+          </button>
+          <button class="btn btn-primary hide-mobile" type="button" id="newProductBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            Nuevo producto
+          </button>
+        </div>
+      </header>
+
+
+      <!-- ESTADÍSTICAS -->
+      <div class="stats">
+        <div class="stat"><span>Productos</span><strong id="statProducts">0</strong></div>
+        <div class="stat"><span>Valor total</span><strong id="statTotal">$0</strong></div>
+        <div class="stat"><span>Grupos de variantes</span><strong id="statGroups">0</strong></div>
+        <div class="stat"><span>Categorías</span><strong id="statCategories">0</strong></div>
+      </div>
+
+
+      <!-- PESTAÑAS -->
+      <div class="tabs" id="tabs" role="tablist">
+        <span class="tab-indicator" id="tabIndicator"></span>
+        <button class="tab active" type="button" data-tab="products" role="tab">Productos</button>
+        <button class="tab" type="button" data-tab="groups" role="tab">Variantes</button>
+        <button class="tab" type="button" data-tab="categories" role="tab">Categorías</button>
+      </div>
+
+
+      <!-- ================= PRODUCTOS ================= -->
+      <section class="panel" data-panel="products">
+
+        <div class="toolbar">
+          <div class="search-wrapper">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+            <input class="search" id="productSearch" type="text" placeholder="Buscar producto...  ( / )" autocomplete="off" />
+            <button class="search-clear" id="productSearchClear" type="button" aria-label="Borrar búsqueda">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18"></path><path d="M6 6L18 18"></path></svg>
+            </button>
+          </div>
+
+          <div id="productCategorySlot"></div>
+
+          <button class="btn" type="button" id="reorderBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16M7 4 3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/></svg>
+            <span>Ordenar</span>
+          </button>
+
+          <span class="toolbar-count" id="productsCount"></span>
+        </div>
+
+        <div class="reorder-banner" id="reorderBanner" hidden>
+          Arrastra las tarjetas para cambiar el orden. Se guarda solo.
+        </div>
+
+        <div class="cart-container admin-grid" id="productGrid"></div>
+
+        <div class="empty-state" id="productsEmpty" hidden>
+          No hay productos aquí todavía.
+        </div>
+      </section>
+
+
+      <!-- ================= VARIANTES ================= -->
+      <section class="panel" data-panel="groups" hidden>
+
+        <div class="toolbar">
+          <p class="toolbar-hint">
+            Un grupo junta varios productos en una sola tarjeta. Al tocarla se abre el modal con las opciones.
+          </p>
+          <button class="btn btn-primary" type="button" id="newGroupBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            Nuevo grupo
+          </button>
+        </div>
+
+        <div class="cart-container admin-grid" id="groupGrid"></div>
+
+        <div class="empty-state" id="groupsEmpty" hidden>
+          Aún no tienes grupos de variantes.
+        </div>
+      </section>
+
+
+      <!-- ================= CATEGORÍAS ================= -->
+      <section class="panel" data-panel="categories" hidden>
+
+        <form class="toolbar" id="categoryForm">
+          <input class="input grow" id="categoryInput" type="text" placeholder="Nueva categoría (ej. Nike)" autocomplete="off" />
+          <button class="btn btn-primary" type="submit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            Agregar
+          </button>
+        </form>
+
+        <div class="list" id="categoryList"></div>
+      </section>
+
+    </div>
+
+    <!-- Botón flotante (celular) -->
+    <button class="fab" type="button" id="fabBtn" aria-label="Nuevo producto">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
+
+
+  <!-- =====================================================
+       MODAL · PRODUCTO
+  ====================================================== -->
+  <div class="modal" id="productModal">
+    <form class="modal-content form-modal" id="productForm" novalidate>
+
+      <div class="modal-header">
+        <div class="modal-title" id="productModalTitle">Nuevo producto</div>
+        <button class="modal-close" type="button" data-close aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18"></path><path d="M6 6L18 18"></path></svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-layout">
+
+          <div class="form-fields">
+
+            <!-- IMAGEN -->
+            <div class="field">
+              <span>Imagen</span>
+              <div class="dropzone" id="dropzone" tabindex="0">
+                <img id="dropzoneImg" alt="" hidden />
+                <div class="dropzone-empty" id="dropzoneEmpty">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
+                  <strong>Arrastra, pega o toca para subir</strong>
+                  <small>PNG, JPG, WEBP · se optimiza automáticamente</small>
+                </div>
+                <div class="dropzone-loading"><div class="spinner"></div><small>Subiendo…</small></div>
+                <button class="dropzone-remove" type="button" id="imageRemove" aria-label="Quitar imagen" hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18"></path><path d="M6 6L18 18"></path></svg>
+                </button>
+              </div>
+              <input type="file" id="fileInput" accept="image/*" hidden />
+              <input class="input" id="fImage" type="url" placeholder="…o pega el link de una imagen" autocomplete="off" />
+            </div>
+
+            <label class="field">
+              <span>Nombre</span>
+              <input class="input" id="fName" type="text" placeholder="Ej. AirPods Pro 3" autocomplete="off" required />
+            </label>
+
+            <div class="field-row">
+              <label class="field">
+                <span>Precio</span>
+                <div class="input-wrap prefix">
+                  <em>$</em>
+                  <input class="input" id="fPrice" type="text" inputmode="numeric" placeholder="0" autocomplete="off" />
+                </div>
+              </label>
+
+              <div class="field">
+                <span>Categoría</span>
+                <div id="fCategorySlot"></div>
+              </div>
+            </div>
+
+            <label class="field">
+              <span>Link de compra</span>
+              <div class="input-wrap">
+                <input class="input" id="fLink" type="url" placeholder="https://..." autocomplete="off" />
+                <a class="input-action" id="fLinkOpen" target="_blank" rel="noopener" aria-label="Abrir link">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>
+                </a>
+              </div>
+            </label>
+
+            <div class="field">
+              <span>Variante de</span>
+              <div id="fGroupSlot"></div>
+              <small class="field-hint">Si eliges un grupo, este producto aparecerá dentro de su modal de opciones.</small>
+            </div>
+
+          </div>
+
+          <aside class="form-preview">
+            <span class="preview-label">Vista previa</span>
+            <div class="cart-item" id="previewCard"></div>
+          </aside>
+
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-danger" type="button" id="productDelete">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          <span>Eliminar</span>
+        </button>
+        <span class="spacer"></span>
+        <button class="btn" type="button" data-close>Cancelar</button>
+        <button class="btn btn-primary" type="submit" id="productSave">Guardar</button>
+      </div>
+
+    </form>
+  </div>
+
+
+  <!-- =====================================================
+       MODAL · GRUPO DE VARIANTES
+  ====================================================== -->
+  <div class="modal" id="groupModal">
+    <form class="modal-content form-modal narrow" id="groupForm" novalidate>
+
+      <div class="modal-header">
+        <div class="modal-title" id="groupModalTitle">Nuevo grupo</div>
+        <button class="modal-close" type="button" data-close aria-label="Cerrar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18"></path><path d="M6 6L18 18"></path></svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+
+        <label class="field">
+          <span>Nombre del grupo</span>
+          <input class="input" id="gName" type="text" placeholder="Ej. AirPods" autocomplete="off" required />
+        </label>
+
+        <label class="switch-row">
+          <div>
+            <strong>Imagen collage</strong>
+            <small>Muestra las 2 primeras variantes lado a lado en la tarjeta.</small>
+          </div>
+          <input type="checkbox" id="gCollage" class="switch" />
+        </label>
+
+        <div class="field">
+          <span>Productos del grupo <b id="gSelectedCount" class="count-pill">0</b></span>
+          <div class="search-wrapper full">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg>
+            <input class="search" id="gSearch" type="text" placeholder="Buscar productos..." autocomplete="off" />
+          </div>
+          <div class="picker" id="gPicker"></div>
+          <small class="field-hint">Necesitas al menos 2 productos para que se muestre como grupo.</small>
+        </div>
+
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-danger" type="button" id="groupDelete">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          <span>Eliminar</span>
+        </button>
+        <span class="spacer"></span>
+        <button class="btn" type="button" data-close>Cancelar</button>
+        <button class="btn btn-primary" type="submit" id="groupSave">Guardar</button>
+      </div>
+
+    </form>
+  </div>
+
+
+  <!-- =====================================================
+       DIÁLOGO (confirmar / pedir texto)
+  ====================================================== -->
+  <div class="modal dialog" id="dialog">
+    <form class="modal-content dialog-content" id="dialogForm" novalidate>
+      <div class="dialog-body">
+        <h3 id="dialogTitle"></h3>
+        <p class="muted" id="dialogMessage"></p>
+        <input class="input" id="dialogInput" type="text" autocomplete="off" hidden />
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" type="button" id="dialogCancel">Cancelar</button>
+        <button class="btn btn-primary" type="submit" id="dialogOk">Aceptar</button>
+      </div>
+    </form>
+  </div>
+
+
+  <!-- NOTIFICACIONES -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+
+  <script type="module" src="./admin.js"></script>
+</body>
+
+</html>

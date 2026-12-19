@@ -9,7 +9,7 @@
 //   - Supabase (datos e imágenes subidas): nunca se intercepta.
 // =========================================================
 
-const VERSION = "wishlist-v2";
+const VERSION = "wishlist-v6";
 
 const SHELL = [
   "./",

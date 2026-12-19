@@ -38,8 +38,8 @@
     <header>
 
       <div class="title">
-        <h1>Wishlist</h1>
-        <p>Lista personal de compras y objetivos.</p>
+        <h1 id="listTitle">Wishlist</h1>
+        <p id="listDesc">Lista personal de compras y objetivos.</p>
       </div>
 
       <div class="controls">
@@ -100,6 +100,10 @@
     </header>
 
 
+    <!-- LISTAS (solo aparece si hay más de una) -->
+    <nav class="list-switch" id="listSwitch" aria-label="Listas" hidden></nav>
+
+
     <!-- ESTADÍSTICAS -->
     <div class="stats">
 
@@ -118,6 +122,13 @@
         <strong id="currentCategory">Todas</strong>
       </div>
 
+      <div class="stat">
+        <span>Progreso</span>
+        <strong id="progressText">0%</strong>
+        <div class="progress"><i id="progressBar"></i></div>
+        <small class="stat-sub" id="progressSub"></small>
+      </div>
+
     </div>
 
 
@@ -134,12 +145,31 @@
     </div>
 
 
+    <!-- COMPRADOS -->
+    <section class="bought-section" id="boughtSection" hidden>
+      <button class="bought-header" id="boughtToggle" type="button" aria-expanded="true">
+        <span class="bought-title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>
+          Comprados
+          <b class="bought-count" id="boughtCount">0</b>
+        </span>
+        <span class="bought-spent" id="boughtSpent"></span>
+        <svg class="bought-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+      </button>
+
+      <div class="cart-container" id="boughtGrid"></div>
+    </section>
+
+
     <!-- TOTAL -->
     <div class="checkout">
 
       <div class="total" id="totalAmount">Total: $0</div>
 
-      <button class="checkout-btn" type="button">Ver objetivos</button>
+      <button class="checkout-btn" type="button" id="shareBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></svg>
+        <span>Compartir</span>
+      </button>
 
     </div>
 
@@ -181,6 +211,10 @@
       imgTag,
       buildEntries,
       registerSW,
+      normalizeProduct,
+      productsOfList,
+      paidOf,
+      formatDate,
     } from "./js/utils.js";
 
     registerSW("./sw.js");
@@ -189,34 +223,45 @@
     // ELEMENTOS
     // ======================================================
 
-    const cart = document.getElementById("cart");
-    const emptyState = document.getElementById("emptyState");
-    const searchInput = document.getElementById("searchInput");
-    const searchClear = document.getElementById("searchClear");
+    const $ = id => document.getElementById(id);
 
-    const totalDisplay = document.getElementById("totalAmount");
-    const statsTotal = document.getElementById("statsTotal");
-    const visibleProducts = document.getElementById("visibleProducts");
-    const currentCategory = document.getElementById("currentCategory");
+    const cart = $("cart");
+    const emptyState = $("emptyState");
+    const searchInput = $("searchInput");
+    const searchClear = $("searchClear");
 
-    const customSelect = document.getElementById("customSelect");
-    const selectTrigger = document.getElementById("selectTrigger");
-    const selectMenu = document.getElementById("selectMenu");
-    const selectValue = document.getElementById("selectValue");
+    const totalDisplay = $("totalAmount");
+    const statsTotal = $("statsTotal");
+    const visibleProducts = $("visibleProducts");
+    const currentCategory = $("currentCategory");
 
-    const modal = document.getElementById("productModal");
-    const modalProducts = document.getElementById("modalProducts");
-    const modalTitle = document.getElementById("modalTitle");
-    const closeModalBtn = document.getElementById("closeModalBtn");
+    const customSelect = $("customSelect");
+    const selectTrigger = $("selectTrigger");
+    const selectMenu = $("selectMenu");
+    const selectValue = $("selectValue");
+
+    const listSwitch = $("listSwitch");
+    const boughtSection = $("boughtSection");
+    const boughtGrid = $("boughtGrid");
+
+    const modal = $("productModal");
+    const modalProducts = $("modalProducts");
+    const modalTitle = $("modalTitle");
+    const closeModalBtn = $("closeModalBtn");
 
 
     // ======================================================
     // ESTADO
     // ======================================================
 
-    let state = { categories: [], products: [], groups: [] };
+    let state = { categories: [], products: [], groups: [], wishlists: null };
     let labels = { all: "Todas" };
     let selectedCategory = "all";
+    let currentListId = null;
+    let listProducts = [];
+
+    const DEFAULT_TITLE = "Wishlist";
+    const DEFAULT_DESC = "Lista personal de compras y objetivos.";
 
 
     // ======================================================
@@ -248,7 +293,8 @@
       return {
         categories,
         groups,
-        products: products.map(p => ({
+        wishlists: null,
+        products: products.map(p => normalizeProduct({
           ...p,
           group_id: groups.find(g => g.ids.includes(p.id))?.id ?? null,
         })),
@@ -275,17 +321,137 @@
     }
 
     function setData(data) {
-      state = data;
+      state = {
+        ...data,
+        wishlists: data.wishlists ?? null,
+        products: data.products.map(normalizeProduct),
+      };
 
       labels = { all: "Todas" };
-      data.categories.forEach(c => { labels[c.slug] = c.label; });
+      state.categories.forEach(c => { labels[c.slug] = c.label; });
 
       if (selectedCategory !== "all" && !labels[selectedCategory]) {
         selectedCategory = "all";
       }
 
+      pickListFromUrl();
+      renderListSwitch();
+      renderList();
+    }
+
+
+    // ======================================================
+    // LISTAS  (?lista=slug en la URL)
+    // ======================================================
+
+    const isLocked = list => Boolean(list && list.bloqueada);
+
+    function pickListFromUrl() {
+      const lists = state.wishlists;
+      if (!lists || !lists.length) {
+        currentListId = null;
+        return;
+      }
+      const slug = new URLSearchParams(location.search).get("lista");
+      const found = lists.find(l => l.slug === slug && !isLocked(l));
+      const stillThere = lists.find(l => l.id === currentListId && !isLocked(l));
+      const firstOpen = lists.find(l => !isLocked(l)) || lists[0];
+      currentListId = (found || stillThere || firstOpen).id;
+    }
+
+    function homeList() {
+      return state.wishlists.find(l => !isLocked(l)) || state.wishlists[0];
+    }
+
+    function currentList() {
+      return state.wishlists?.find(l => l.id === currentListId) || null;
+    }
+
+    function renderListSwitch() {
+      const lists = state.wishlists || [];
+      listSwitch.hidden = lists.length < 2;
+      listSwitch.innerHTML = "";
+
+      lists.forEach((list, index) => {
+        if (isLocked(list)) {
+          listSwitch.appendChild(lockedPill(list, index));
+          return;
+        }
+
+        const pending = state.products.filter(p => p.wishlist_id === list.id && !p.comprado).length;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "list-pill" + (list.id === currentListId ? " active" : "") + (isLocked(list) ? " locked" : "");
+        btn.innerHTML = isLocked(list)
+          ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>${esc(list.nombre)}`
+          : `${esc(list.nombre)} <b>${pending}</b>`;
+        btn.addEventListener("click", () => switchList(list));
+        listSwitch.appendChild(btn);
+      });
+    }
+
+    const LOCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+      <path class="shackle" d="M8 11V7a4 4 0 0 1 8 0v4"/>
+      <rect x="4" y="11" width="16" height="10" rx="2.5"/>
+    </svg>`;
+
+    function lockedPill(list, index) {
+      const lists = state.wishlists;
+      const before = lists.slice(0, index).reverse().find(l => !isLocked(l));
+      const hint = before ? `Meta · completa “${before.nombre}”` : "Meta bloqueada";
+
+      const pill = document.createElement("div");
+      pill.className = "list-pill locked";
+      pill.tabIndex = 0;
+      pill.setAttribute("role", "note");
+      pill.setAttribute("aria-label", `${list.nombre}: ${hint}`);
+      pill.innerHTML = `
+        <span>${esc(list.nombre)}</span>
+        <span class="lock-hint">${esc(hint)}</span>
+        <b class="lock-badge">${LOCK_SVG}</b>
+      `;
+
+      // Al tocarla: el candado "intenta abrirse" y se sacude
+      pill.addEventListener("click", () => {
+        pill.classList.remove("try");
+        void pill.offsetWidth;
+        pill.classList.add("try");
+        clearTimeout(pill._t);
+        pill._t = setTimeout(() => pill.classList.remove("try"), 2200);
+      });
+
+      return pill;
+    }
+
+    function switchList(list) {
+      if (list.id === currentListId) return;
+      currentListId = list.id;
+
+      const url = new URL(location.href);
+      if (list.id === homeList().id) url.searchParams.delete("lista");
+      else url.searchParams.set("lista", list.slug);
+      history.replaceState(null, "", url);
+
+      selectedCategory = "all";
+      renderListSwitch();
+      renderList();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function renderList() {
+      const list = currentList();
+      $("listTitle").textContent = list?.nombre || DEFAULT_TITLE;
+      $("listDesc").textContent = list ? (list.descripcion || "") : DEFAULT_DESC;
+      document.title = list && homeList().id !== list.id ? `${list.nombre} · Wishlist` : "Wishlist";
+
+      // Una lista bloqueada nunca muestra productos (solo pasa si TODAS están bloqueadas)
+      const locked = isLocked(list);
+      listProducts = locked ? [] : productsOfList(state.products, state.wishlists, currentListId);
+
       renderCategoryMenu();
       renderCart();
+      renderBought();
+      renderProgress();
       updateCartDisplay();
     }
 
@@ -296,13 +462,13 @@
 
     function renderCategoryMenu() {
       selectMenu.innerHTML = "";
+      const pending = listProducts.filter(p => !p.comprado);
 
       const options = [
-        { slug: "all", label: "Todas", count: state.products.length },
-        ...state.categories.map(c => ({
-          ...c,
-          count: state.products.filter(p => p.categoria === c.slug).length,
-        })),
+        { slug: "all", label: "Todas", count: pending.length },
+        ...state.categories
+          .map(c => ({ ...c, count: pending.filter(p => p.categoria === c.slug).length }))
+          .filter(c => c.count > 0 || c.slug === selectedCategory),
       ];
 
       options.forEach(category => {
@@ -381,7 +547,9 @@
     });
 
     function openGroup(entry) {
-      modalTitle.textContent = entry.group.nombre;
+      modalTitle.textContent = entry.isSet
+        ? `${entry.group.nombre} · Total ${formatCurrency(entry.total)}`
+        : entry.group.nombre;
       modalProducts.innerHTML = "";
 
       entry.members.forEach((product, i) => {
@@ -422,15 +590,46 @@
       return item;
     }
 
+    function createBoughtItem(product) {
+      const item = document.createElement("div");
+      item.className = "cart-item bought";
+
+      item.dataset.source = product.categoria || "";
+      item.dataset.name = product.nombre.toLowerCase();
+
+      const paid = paidOf(product);
+      const diff = product.precio - paid;
+
+      item.innerHTML = `
+        <div class="bought-media">
+          ${imgTag(product.imagen, product.nombre)}
+          <span class="bought-badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>
+            Comprado${product.comprado_at ? " · " + esc(formatDate(product.comprado_at)) : ""}
+          </span>
+        </div>
+        <div class="item-title">${esc(product.nombre)}</div>
+        <div class="item-source">${esc(labels[product.categoria] || product.categoria || "Sin categoría")}</div>
+        <div class="item-price">
+          ${formatCurrency(paid)}
+          ${diff > 0 ? `<s>${formatCurrency(product.precio)}</s> <em class="saved">Ahorraste ${formatCurrency(diff)}</em>` : ""}
+        </div>
+      `;
+
+      item.addEventListener("click", () => openLink(product.link));
+
+      return item;
+    }
+
     function createGroupCard(entry) {
-      const { group, members, minPrice } = entry;
+      const { group, members, minPrice, total, isSet } = entry;
       const first = members[0];
 
       const item = document.createElement("div");
       item.className = "cart-item";
 
       item.dataset.source = first.categoria || "";
-      item.dataset.price = minPrice;
+      item.dataset.price = isSet ? total : minPrice;
       item.dataset.name = [group.nombre, ...members.map(m => m.nombre)].join(" ").toLowerCase();
 
       const imageHTML = group.collage
@@ -443,8 +642,8 @@
       item.innerHTML = `
         ${imageHTML}
         <div class="item-title">${esc(group.nombre)}</div>
-        <div class="item-source">${members.length} variantes disponibles</div>
-        <div class="item-price">Desde ${formatCurrency(minPrice)}</div>
+        <div class="item-source">${isSet ? `${members.length} piezas` : `${members.length} variantes disponibles`}</div>
+        <div class="item-price">${isSet ? `Total ${formatCurrency(total)}` : `Desde ${formatCurrency(minPrice)}`}</div>
       `;
 
       item.addEventListener("click", () => openGroup(entry));
@@ -459,8 +658,9 @@
 
     function renderCart() {
       cart.innerHTML = "";
+      const pending = listProducts.filter(p => !p.comprado);
 
-      buildEntries(state.products, state.groups).forEach((entry, i) => {
+      buildEntries(pending, state.groups).forEach((entry, i) => {
         const card = entry.type === "group"
           ? createGroupCard(entry)
           : createCartItem(entry.product);
@@ -470,32 +670,131 @@
       });
     }
 
+    function renderBought() {
+      const bought = listProducts
+        .filter(p => p.comprado)
+        .sort((a, b) => String(b.comprado_at || "").localeCompare(String(a.comprado_at || "")));
+
+      boughtSection.hidden = bought.length === 0;
+      boughtGrid.innerHTML = "";
+
+      bought.forEach((p, i) => {
+        const card = createBoughtItem(p);
+        card.style.setProperty("--i", Math.min(i, 16));
+        boughtGrid.appendChild(card);
+      });
+
+      $("boughtCount").textContent = bought.length;
+      $("boughtSpent").textContent = bought.length
+        ? `Gastado: ${formatCurrency(bought.reduce((s, p) => s + paidOf(p), 0))}`
+        : "";
+    }
+
+    function renderProgress() {
+      const total = listProducts.reduce((s, p) => s + p.precio, 0);
+      const done = listProducts.filter(p => p.comprado);
+      const doneValue = done.reduce((s, p) => s + p.precio, 0);
+      const pct = total ? Math.round((doneValue / total) * 100) : 0;
+
+      $("progressText").textContent = `${pct}%`;
+      $("progressSub").textContent = `${done.length} de ${listProducts.length} comprados`;
+      requestAnimationFrame(() => { $("progressBar").style.width = `${pct}%`; });
+    }
+
     function updateCartDisplay() {
-      const items = cart.querySelectorAll(".cart-item");
       const search = searchInput.value.toLowerCase().trim();
+      const matches = item =>
+        (selectedCategory === "all" || item.dataset.source === selectedCategory) &&
+        item.dataset.name.includes(search);
 
       let total = 0;
       let count = 0;
 
-      items.forEach(item => {
-        const visible =
-          (selectedCategory === "all" || item.dataset.source === selectedCategory) &&
-          item.dataset.name.includes(search);
-
+      cart.querySelectorAll(".cart-item").forEach(item => {
+        const visible = matches(item);
         item.style.display = visible ? "" : "none";
-
         if (visible) {
           total += Number(item.dataset.price) || 0;
           count++;
         }
       });
 
+      let boughtVisible = 0;
+      boughtGrid.querySelectorAll(".cart-item").forEach(item => {
+        const visible = matches(item);
+        item.style.display = visible ? "" : "none";
+        if (visible) boughtVisible++;
+      });
+      if (boughtGrid.children.length) {
+        boughtSection.hidden = boughtVisible === 0;
+      }
+
       totalDisplay.textContent = `Total: ${formatCurrency(total)}`;
       statsTotal.textContent = formatCurrency(total);
       visibleProducts.textContent = count;
       currentCategory.textContent = labels[selectedCategory] || selectedCategory;
 
-      emptyState.hidden = count > 0 || items.length === 0;
+      const pendingCount = cart.children.length;
+      emptyState.hidden = count > 0;
+      emptyState.textContent = pendingCount === 0
+        ? (listProducts.length ? "¡Lo compraste todo! 🎉" : "Esta lista está vacía por ahora.")
+        : "No hay productos que coincidan.";
+    }
+
+
+    // ======================================================
+    // COMPRADOS: mostrar / ocultar
+    // ======================================================
+
+    const boughtToggle = $("boughtToggle");
+    const BOUGHT_KEY = "wishlist-bought-open";
+
+    function setBoughtOpen(open) {
+      boughtSection.classList.toggle("collapsed", !open);
+      boughtToggle.setAttribute("aria-expanded", String(open));
+      localStorage.setItem(BOUGHT_KEY, open ? "1" : "0");
+    }
+
+    setBoughtOpen(localStorage.getItem(BOUGHT_KEY) !== "0");
+    boughtToggle.addEventListener("click", () => {
+      setBoughtOpen(boughtSection.classList.contains("collapsed"));
+    });
+
+
+    // ======================================================
+    // COMPARTIR (botón de la barra de abajo)
+    // ======================================================
+
+    const shareBtn = $("shareBtn");
+
+    shareBtn.addEventListener("click", async () => {
+      const list = currentList();
+      const title = list?.nombre || DEFAULT_TITLE;
+      const url = location.href;
+
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, text: `Mira mi ${title}`, url });
+        } catch {}
+        return;
+      }
+
+      try {
+        await navigator.clipboard.writeText(url);
+        flashShare("¡Link copiado!");
+      } catch {
+        prompt("Copia este link:", url);
+      }
+    });
+
+    function flashShare(text) {
+      const label = shareBtn.querySelector("span");
+      label.textContent = text;
+      shareBtn.classList.add("done");
+      setTimeout(() => {
+        label.textContent = "Compartir";
+        shareBtn.classList.remove("done");
+      }, 1800);
     }
 
 
@@ -521,7 +820,7 @@
     // ======================================================
 
     init();
-  </script>
+</script>
 
 </body>
 

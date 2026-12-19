@@ -114,12 +114,31 @@
       </header>
 
 
+      <!-- AVISO: falta ejecutar 02-listas.sql -->
+      <div class="notice" id="migrationNotice" hidden>
+        <strong>Falta un paso para usar listas y “Comprado”.</strong>
+        Ejecuta <code>supabase/02-listas.sql</code> en el SQL Editor de Supabase y recarga.
+        Mientras tanto, todo lo demás funciona igual.
+      </div>
+
+      <!-- LISTAS -->
+      <nav class="list-switch" id="listSwitch" aria-label="Listas" hidden></nav>
+
+      <div class="locked-note" id="lockedNote" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <span>Esta lista está <b>bloqueada</b>: solo tú la ves. En la página aparece como meta con candado.</span>
+        <button class="btn" type="button" id="lockedNoteBtn">Desbloquear</button>
+      </div>
+
       <!-- ESTADÍSTICAS -->
       <div class="stats">
-        <div class="stat"><span>Productos</span><strong id="statProducts">0</strong></div>
-        <div class="stat"><span>Valor total</span><strong id="statTotal">$0</strong></div>
-        <div class="stat"><span>Grupos de variantes</span><strong id="statGroups">0</strong></div>
-        <div class="stat"><span>Categorías</span><strong id="statCategories">0</strong></div>
+        <div class="stat"><span>Pendientes</span><strong id="statProducts">0</strong></div>
+        <div class="stat"><span>Valor pendiente</span><strong id="statTotal">$0</strong></div>
+        <div class="stat">
+          <span>Progreso</span><strong id="statProgress">0%</strong>
+          <div class="progress"><i id="statProgressBar"></i></div>
+        </div>
+        <div class="stat"><span>Gastado</span><strong id="statSpent">$0</strong><small class="stat-sub" id="statBought"></small></div>
       </div>
 
 
@@ -127,8 +146,10 @@
       <div class="tabs" id="tabs" role="tablist">
         <span class="tab-indicator" id="tabIndicator"></span>
         <button class="tab active" type="button" data-tab="products" role="tab">Productos</button>
+        <button class="tab" type="button" data-tab="bought" role="tab" data-needs-lists>Comprados</button>
         <button class="tab" type="button" data-tab="groups" role="tab">Variantes</button>
         <button class="tab" type="button" data-tab="categories" role="tab">Categorías</button>
+        <button class="tab" type="button" data-tab="lists" role="tab" data-needs-lists>Listas</button>
       </div>
 
 
@@ -166,6 +187,23 @@
       </section>
 
 
+      <!-- ================= COMPRADOS ================= -->
+      <section class="panel" data-panel="bought" hidden>
+
+        <div class="toolbar">
+          <p class="toolbar-hint" id="boughtHint">
+            Lo que ya te compraste de esta lista. Toca una tarjeta para editar la fecha o lo que pagaste.
+          </p>
+        </div>
+
+        <div class="cart-container admin-grid" id="boughtGrid"></div>
+
+        <div class="empty-state" id="boughtEmpty" hidden>
+          Todavía no has marcado nada como comprado en esta lista.
+        </div>
+      </section>
+
+
       <!-- ================= VARIANTES ================= -->
       <section class="panel" data-panel="groups" hidden>
 
@@ -199,6 +237,25 @@
         </form>
 
         <div class="list" id="categoryList"></div>
+      </section>
+
+
+      <!-- ================= LISTAS ================= -->
+      <section class="panel" data-panel="lists" hidden>
+
+        <form class="toolbar" id="wishlistForm">
+          <input class="input grow" id="wishlistInput" type="text" placeholder="Nueva lista (ej. Futuro)" autocomplete="off" />
+          <button class="btn btn-primary" type="submit">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+            Crear lista
+          </button>
+        </form>
+
+        <div class="list" id="wishlistList"></div>
+
+        <p class="toolbar-hint list-help">
+          La primera lista es la que se abre en tu página. Las demás tienen su propio link para compartir.
+        </p>
       </section>
 
     </div>
@@ -277,6 +334,35 @@
               </div>
             </label>
 
+            <div class="field" id="fListField">
+              <span>Lista</span>
+              <div id="fListSlot"></div>
+            </div>
+
+            <div class="field" id="fBoughtField">
+              <label class="switch-row tight">
+                <div>
+                  <strong>Ya lo compré</strong>
+                  <small>Pasa a “Comprados” y cuenta en tu progreso.</small>
+                </div>
+                <input type="checkbox" id="fBought" class="switch" />
+              </label>
+
+              <div class="field-row bought-fields" id="fBoughtDetails" hidden>
+                <label class="field">
+                  <span>Fecha de compra</span>
+                  <input class="input" id="fBoughtAt" type="date" />
+                </label>
+                <label class="field">
+                  <span>Lo que pagaste</span>
+                  <div class="input-wrap prefix">
+                    <em>$</em>
+                    <input class="input" id="fPaid" type="text" inputmode="numeric" placeholder="0" autocomplete="off" />
+                  </div>
+                </label>
+              </div>
+            </div>
+
             <div class="field">
               <span>Variante de</span>
               <div id="fGroupSlot"></div>
@@ -335,6 +421,14 @@
           <input type="checkbox" id="gCollage" class="switch" />
         </label>
 
+        <label class="switch-row" id="gSetRow">
+          <div>
+            <strong>Es un conjunto</strong>
+            <small>Se compran todas las piezas (ej. una PC): la tarjeta muestra el total. Las piezas con “(opción …)” cuentan una vez, la más cara.</small>
+          </div>
+          <input type="checkbox" id="gSet" class="switch" />
+        </label>
+
         <div class="field">
           <span>Productos del grupo <b id="gSelectedCount" class="count-pill">0</b></span>
           <div class="search-wrapper full">
@@ -357,6 +451,74 @@
         <button class="btn btn-primary" type="submit" id="groupSave">Guardar</button>
       </div>
 
+    </form>
+  </div>
+
+
+  <!-- =====================================================
+       DIÁLOGO · MARCAR COMPRADO
+  ====================================================== -->
+  <div class="modal dialog" id="buyModal">
+    <form class="modal-content dialog-content" id="buyForm" novalidate>
+      <div class="dialog-body">
+        <div class="buy-head">
+          <img id="buyImg" alt="" />
+          <div>
+            <h3>¿Ya lo compraste?</h3>
+            <p class="muted" id="buyName"></p>
+          </div>
+        </div>
+        <label class="field">
+          <span>Fecha de compra</span>
+          <input class="input" id="buyDate" type="date" />
+        </label>
+        <label class="field">
+          <span>Lo que pagaste</span>
+          <div class="input-wrap prefix">
+            <em>$</em>
+            <input class="input" id="buyPaid" type="text" inputmode="numeric" autocomplete="off" />
+          </div>
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close>Cancelar</button>
+        <button class="btn btn-primary btn-success" type="submit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>
+          Marcar comprado
+        </button>
+      </div>
+    </form>
+  </div>
+
+
+  <!-- =====================================================
+       DIÁLOGO · EDITAR LISTA
+  ====================================================== -->
+  <div class="modal dialog" id="listModal">
+    <form class="modal-content dialog-content" id="listForm" novalidate>
+      <div class="dialog-body">
+        <h3>Editar lista</h3>
+        <label class="field">
+          <span>Nombre</span>
+          <input class="input" id="lName" type="text" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Descripción (sale debajo del título)</span>
+          <input class="input" id="lDesc" type="text" placeholder="Opcional" autocomplete="off" />
+        </label>
+
+        <label class="switch-row tight" id="lLockedRow">
+          <div>
+            <strong>Bloqueada (meta)</strong>
+            <small>Se ve con candado en la página, pero nadie puede abrirla.</small>
+          </div>
+          <input type="checkbox" id="lLocked" class="switch" />
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn" type="button" data-close>Cancelar</button>
+        <button class="btn btn-primary" type="submit" id="lSave">Guardar</button>
+      </div>
     </form>
   </div>
 

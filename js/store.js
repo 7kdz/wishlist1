@@ -2,7 +2,7 @@
 //  STORE · acceso a datos compartido (página pública + panel)
 // =========================================================
 
-import { CACHE_KEY } from "./utils.js";
+import { CACHE_KEY, normalizeProduct } from "./utils.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
 const cfg = window.WISHLIST_CONFIG || {};
@@ -35,20 +35,24 @@ export const BUCKET = "product-images";
 // ---------------------------------------------------------
 
 export async function fetchAll() {
-  const [cats, prods, groups] = await Promise.all([
+  const [cats, prods, groups, lists] = await Promise.all([
     supabase.from("categories").select("*").order("sort_order").order("label"),
     supabase.from("products").select("*").order("sort_order").order("id"),
     supabase.from("product_groups").select("*").order("id"),
+    supabase.from("wishlists").select("*").order("sort_order").order("id"),
   ]);
 
   for (const res of [cats, prods, groups]) {
     if (res.error) throw res.error;
   }
 
+  // Si aún no se ejecutó supabase/02-listas.sql, la tabla no existe:
+  // se sigue funcionando como una sola lista (wishlists = null).
   const data = {
     categories: cats.data,
-    products: prods.data.map((p) => ({ ...p, precio: Number(p.precio) })),
+    products: prods.data.map(normalizeProduct),
     groups: groups.data,
+    wishlists: lists.error ? null : lists.data,
   };
 
   try {

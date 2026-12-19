@@ -12,6 +12,13 @@ import {
   imgTag,
   PLACEHOLDER_IMAGE,
   registerSW,
+  resolveImage,
+  isSetGroup,
+  setTotal,
+  productsOfList,
+  paidOf,
+  formatDate,
+  todayISO,
 } from "../js/store.js";
 
 registerSW("../sw.js");
@@ -33,6 +40,12 @@ const ICON = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>',
   filter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16"></path><path d="M7 12h10"></path><path d="M10 18h4"></path></svg>',
   arrow: '<svg class="select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>',
+  buy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  unlock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 7.9-1"/></svg>',
+  external: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>',
 };
 
 
@@ -44,6 +57,8 @@ const state = {
   categories: [],
   products: [],
   groups: [],
+  wishlists: null, // null = falta ejecutar supabase/02-listas.sql
+  listId: Number(localStorage.getItem("admin-list")) || null,
   tab: localStorage.getItem("admin-tab") || "products",
   search: "",
   category: "all",
@@ -53,6 +68,20 @@ const state = {
 const labelOf = (slug) => state.categories.find((c) => c.slug === slug)?.label || slug || "Sin categoría";
 const groupById = (id) => state.groups.find((g) => g.id === id);
 const membersOf = (groupId) => state.products.filter((p) => p.group_id === groupId);
+
+// Listas
+const hasLists = () => Array.isArray(state.wishlists) && state.wishlists.length > 0;
+const hasLock = () => hasLists() && state.wishlists.some((l) => "bloqueada" in l);
+const isLocked = (l) => Boolean(l && l.bloqueada);
+const currentList = () => (hasLists() ? state.wishlists.find((l) => l.id === state.listId) : null);
+const listItems = () => productsOfList(state.products, state.wishlists, state.listId);
+const pendingItems = () => listItems().filter((p) => !p.comprado);
+const boughtItems = () =>
+  listItems()
+    .filter((p) => p.comprado)
+    .sort((a, b) => String(b.comprado_at || "").localeCompare(String(a.comprado_at || "")));
+const listMembersOf = (groupId) => listItems().filter((p) => p.group_id === groupId);
+const hasGroupMode = () => state.groups.some((g) => "modo" in g);
 const isTyping = (el) => el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 
 function slugify(text) {
@@ -66,6 +95,12 @@ function slugify(text) {
 
 const thousands = new Intl.NumberFormat("es-CO");
 const parsePrice = (str) => Number(String(str).replace(/\D/g, "")) || 0;
+
+function formatMoneyInput(input) {
+  const digits = input.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  input.value = digits ? thousands.format(Number(digits)) : "";
+  input.classList.remove("invalid");
+}
 
 function errorText(error) {
   const msg = String(error?.message || error || "");
@@ -351,6 +386,7 @@ async function reload() {
   try {
     const data = await fetchAll();
     Object.assign(state, data);
+    ensureList();
     renderAll();
   } catch (error) {
     console.error(error);
@@ -358,22 +394,107 @@ async function reload() {
   }
 }
 
+function ensureList() {
+  if (!hasLists()) {
+    state.listId = null;
+    return;
+  }
+  if (!state.wishlists.some((l) => l.id === state.listId)) {
+    state.listId = state.wishlists[0].id;
+  }
+  localStorage.setItem("admin-list", state.listId);
+}
+
 function renderAll() {
+  const lists = hasLists();
+  const notice = $("#migrationNotice");
+  if (state.wishlists === null) {
+    notice.hidden = false;
+    notice.innerHTML = '<strong>Falta un paso para usar listas y “Comprado”.</strong> Ejecuta <code>supabase/02-listas.sql</code> en el SQL Editor de Supabase y recarga. Mientras tanto, todo lo demás funciona igual.';
+  } else if (!hasLock()) {
+    notice.hidden = false;
+    notice.innerHTML = '<strong>Falta un paso para poder bloquear listas.</strong> Ejecuta <code>supabase/03-bloqueo.sql</code> en el SQL Editor de Supabase y recarga.';
+  } else {
+    notice.hidden = true;
+  }
+  for (const t of $$("[data-needs-lists]")) t.hidden = !lists;
+  if (!lists && (state.tab === "bought" || state.tab === "lists")) setTab("products");
+
+  renderListSwitch();
+  $("#lockedNote").hidden = !isLocked(currentList());
   renderStats();
   refreshFilterOptions();
   renderProducts();
+  renderBought();
   renderGroups();
   renderCategories();
+  renderWishlists();
+  moveIndicator();
 }
 
 function renderStats() {
-  const total = state.products.reduce((sum, p) => sum + (Number(p.precio) || 0), 0);
-  const activeGroups = state.groups.filter((g) => membersOf(g.id).length >= 2).length;
+  const items = listItems();
+  const pending = items.filter((p) => !p.comprado);
+  const bought = items.filter((p) => p.comprado);
 
-  animateNumber($("#statProducts"), state.products.length);
-  animateNumber($("#statTotal"), total, (n) => formatCurrency(Math.round(n)));
-  animateNumber($("#statGroups"), activeGroups);
-  animateNumber($("#statCategories"), state.categories.length);
+  const total = items.reduce((s, p) => s + p.precio, 0);
+  const pendingValue = pending.reduce((s, p) => s + p.precio, 0);
+  const boughtValue = bought.reduce((s, p) => s + p.precio, 0);
+  const spent = bought.reduce((s, p) => s + paidOf(p), 0);
+  const pct = total ? Math.round((boughtValue / total) * 100) : 0;
+
+  animateNumber($("#statProducts"), pending.length);
+  animateNumber($("#statTotal"), pendingValue, (n) => formatCurrency(Math.round(n)));
+  animateNumber($("#statProgress"), pct, (n) => `${Math.round(n)}%`);
+  animateNumber($("#statSpent"), spent, (n) => formatCurrency(Math.round(n)));
+  $("#statBought").textContent = `${bought.length} de ${items.length} comprados`;
+  requestAnimationFrame(() => ($("#statProgressBar").style.width = `${pct}%`));
+}
+
+
+// ---------------------------------------------------------
+// Selector de listas
+// ---------------------------------------------------------
+
+function renderListSwitch() {
+  const nav = $("#listSwitch");
+  nav.hidden = !hasLists();
+  if (!hasLists()) return;
+
+  nav.innerHTML = "";
+  for (const list of state.wishlists) {
+    const pending = state.products.filter((p) => p.wishlist_id === list.id && !p.comprado).length;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "list-pill" + (list.id === state.listId ? " active" : "") + (isLocked(list) ? " locked" : "");
+    btn.innerHTML = `${isLocked(list) ? ICON.lock : ""}${esc(list.nombre)} <b>${pending}</b>`;
+    btn.title = isLocked(list) ? "Bloqueada: nadie más puede verla" : "";
+    btn.addEventListener("click", () => switchList(list.id));
+    nav.appendChild(btn);
+  }
+
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "list-pill add";
+  add.innerHTML = `${ICON.plus} Nueva lista`;
+  add.addEventListener("click", async () => {
+    const nombre = await promptDialog({
+      title: "Nueva lista",
+      message: "Ej. “Futuro”, “Moto”, “Regalos”.",
+      placeholder: "Nombre de la lista",
+    });
+    if (nombre) await createWishlist(nombre, { switchTo: true });
+  });
+  nav.appendChild(add);
+}
+
+function switchList(id) {
+  if (id === state.listId) return;
+  if (state.reorder) toggleReorder(false);
+  state.listId = id;
+  state.category = "all";
+  localStorage.setItem("admin-list", id);
+  renderAll();
 }
 
 function flashCard(selector) {
@@ -456,6 +577,7 @@ function moveIndicator() {
 }
 
 function setTab(tab) {
+  if (!hasLists() && (tab === "bought" || tab === "lists")) tab = "products";
   if (state.reorder && tab !== "products") toggleReorder(false);
   state.tab = tab;
   localStorage.setItem("admin-tab", tab);
@@ -486,15 +608,16 @@ const categoryFilter = createSelect({
 $("#productCategorySlot").replaceWith(categoryFilter.el);
 
 function refreshFilterOptions() {
+  const items = pendingItems();
   const opts = [
-    { value: "all", label: "Todas", count: state.products.length },
+    { value: "all", label: "Todas", count: items.length },
     ...state.categories.map((c) => ({
       value: c.slug,
       label: c.label,
-      count: state.products.filter((p) => p.categoria === c.slug).length,
+      count: items.filter((p) => p.categoria === c.slug).length,
     })),
   ];
-  const orphans = state.products.filter((p) => !p.categoria).length;
+  const orphans = items.filter((p) => !p.categoria).length;
   if (orphans) opts.push({ value: "__none__", label: "Sin categoría", count: orphans });
 
   if (!opts.some((o) => o.value === state.category)) state.category = "all";
@@ -503,9 +626,10 @@ function refreshFilterOptions() {
 }
 
 function filteredProducts() {
-  if (state.reorder) return state.products;
+  const items = pendingItems();
+  if (state.reorder) return items;
   const q = state.search.toLowerCase().trim();
-  return state.products.filter((p) => {
+  return items.filter((p) => {
     const catOk =
       state.category === "all" ||
       (state.category === "__none__" ? !p.categoria : p.categoria === state.category);
@@ -524,23 +648,44 @@ function productCard(p, i) {
   card.style.setProperty("--i", Math.min(i, 16));
   card.tabIndex = 0;
 
+  const actions = p.comprado
+    ? `<button class="card-btn" type="button" data-action="unbuy" title="Volver a pendientes" aria-label="Volver a pendientes">${ICON.undo}</button>`
+    : `${hasLists() ? `<button class="card-btn success" type="button" data-action="buy" title="Marcar comprado" aria-label="Marcar comprado">${ICON.buy}</button>` : ""}
+       <button class="card-btn" type="button" data-action="duplicate" title="Duplicar" aria-label="Duplicar">${ICON.copy}</button>`;
+
+  const media = p.comprado
+    ? `<div class="bought-media">
+         ${imgTag(p.imagen, p.nombre)}
+         <span class="bought-badge">${ICON.buy} Comprado${p.comprado_at ? " · " + esc(formatDate(p.comprado_at)) : ""}</span>
+       </div>`
+    : imgTag(p.imagen, p.nombre);
+
+  const paid = paidOf(p);
+  const price = p.comprado && paid !== p.precio
+    ? `${formatCurrency(paid)} <s>${formatCurrency(p.precio)}</s>`
+    : formatCurrency(p.comprado ? paid : p.precio);
+
+  if (p.comprado) card.classList.add("bought");
+
   card.innerHTML = `
     <div class="card-actions">
-      <button class="card-btn" type="button" data-action="duplicate" title="Duplicar" aria-label="Duplicar">${ICON.copy}</button>
+      ${actions}
       <button class="card-btn danger" type="button" data-action="delete" title="Eliminar" aria-label="Eliminar">${ICON.trash}</button>
     </div>
-    ${imgTag(p.imagen, p.nombre)}
+    ${media}
     <div class="item-title">${esc(p.nombre)}</div>
     <div class="chips">
       <span class="item-source">${esc(labelOf(p.categoria))}</span>
       ${group ? `<span class="chip-variant" title="Variante de ${esc(group.nombre)}">${ICON.layers}${esc(group.nombre)}</span>` : ""}
     </div>
-    <div class="item-price">${formatCurrency(p.precio)}</div>
+    <div class="item-price">${price}</div>
   `;
 
   card.addEventListener("click", (e) => {
     if (state.reorder) return;
     const action = e.target.closest("[data-action]")?.dataset.action;
+    if (action === "buy") return markBought(p);
+    if (action === "unbuy") return unmarkBought(p);
     if (action === "duplicate") return duplicateProduct(p);
     if (action === "delete") return deleteProduct(p);
     openProductForm(p);
@@ -558,14 +703,98 @@ function renderProducts() {
   productGrid.innerHTML = "";
   list.forEach((p, i) => productGrid.appendChild(productCard(p, i)));
 
+  const all = pendingItems();
   $("#productsEmpty").hidden = list.length > 0;
-  $("#productsEmpty").textContent = state.products.length
+  $("#productsEmpty").textContent = all.length
     ? "Ningún producto coincide con la búsqueda."
-    : "Aún no tienes productos. Toca “Nuevo producto” para empezar.";
+    : listItems().length
+      ? "¡Compraste todo lo de esta lista! 🎉"
+      : "Esta lista está vacía. Toca “Nuevo producto” para empezar.";
   $("#productsCount").textContent =
-    list.length === state.products.length
-      ? `${list.length} productos`
-      : `${list.length} de ${state.products.length}`;
+    list.length === all.length ? `${list.length} productos` : `${list.length} de ${all.length}`;
+}
+
+
+// ---------------------------------------------------------
+// Comprados
+// ---------------------------------------------------------
+
+function renderBought() {
+  const grid = $("#boughtGrid");
+  const items = boughtItems();
+  grid.innerHTML = "";
+  items.forEach((p, i) => grid.appendChild(productCard(p, i)));
+  $("#boughtEmpty").hidden = items.length > 0;
+}
+
+const buyModal = $("#buyModal");
+const buyPaid = $("#buyPaid");
+let buyTarget = null;
+
+function markBought(p) {
+  buyTarget = p;
+  $("#buyImg").src = resolveImage(p.imagen) || PLACEHOLDER_IMAGE;
+  $("#buyName").textContent = p.nombre;
+  $("#buyDate").value = todayISO();
+  buyPaid.value = thousands.format(p.precio);
+  openModal(buyModal);
+  setTimeout(() => buyPaid.focus(), 60);
+}
+
+buyPaid.addEventListener("input", () => formatMoneyInput(buyPaid));
+
+$("#buyForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const p = buyTarget;
+  if (!p) return;
+  closeModal(buyModal);
+  await setBought(p, {
+    comprado: true,
+    comprado_at: $("#buyDate").value || todayISO(),
+    precio_pagado: buyPaid.value.trim() ? parsePrice(buyPaid.value) : p.precio,
+  });
+});
+
+async function unmarkBought(p) {
+  await setBought(p, { comprado: false, comprado_at: null, precio_pagado: null });
+}
+
+async function setBought(p, changes) {
+  const before = { comprado: p.comprado, comprado_at: p.comprado_at, precio_pagado: p.precio_pagado };
+
+  const { error } = await supabase.from("products").update(changes).eq("id", p.id);
+  if (error) return toast(errorText(error), { type: "error" });
+
+  await reload();
+  if (changes.comprado) confetti();
+
+  const undo = await toast(changes.comprado ? "¡Comprado! Pasó a “Comprados”" : "Volvió a pendientes", {
+    action: "Deshacer",
+  });
+
+  if (undo) {
+    const { error: err } = await supabase.from("products").update(before).eq("id", p.id);
+    if (err) toast(errorText(err), { type: "error" });
+    await reload();
+  }
+}
+
+function confetti() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const colors = ["#16a34a", "#111111", "#f59e0b", "#3b82f6", "#ec4899", "#a3a3a3"];
+  for (let i = 0; i < 42; i++) {
+    const piece = document.createElement("i");
+    piece.className = "confetti";
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 140 + Math.random() * 260;
+    piece.style.setProperty("--x", `${Math.cos(angle) * dist}px`);
+    piece.style.setProperty("--y", `${Math.sin(angle) * dist - 80}px`);
+    piece.style.setProperty("--r", `${Math.random() * 720 - 360}deg`);
+    piece.style.background = colors[i % colors.length];
+    piece.style.animationDelay = `${Math.random() * 80}ms`;
+    document.body.appendChild(piece);
+    setTimeout(() => piece.remove(), 1300);
+  }
 }
 
 productSearch.addEventListener("input", () => {
@@ -598,6 +827,7 @@ async function duplicateProduct(p) {
       link: p.link,
       group_id: p.group_id,
       sort_order: p.sort_order + 1,
+      ...(hasLists() ? { wishlist_id: p.wishlist_id } : {}),
     })
     .select()
     .single();
@@ -762,6 +992,27 @@ pf.group = createSelect({
 });
 $("#fGroupSlot").replaceWith(pf.group.el);
 
+pf.list = createSelect({ label: "LISTA" });
+$("#fListSlot").replaceWith(pf.list.el);
+
+pf.bought = $("#fBought");
+pf.boughtAt = $("#fBoughtAt");
+pf.paid = $("#fPaid");
+
+pf.bought.addEventListener("change", () => {
+  $("#fBoughtDetails").hidden = !pf.bought.checked;
+  if (pf.bought.checked) {
+    if (!pf.boughtAt.value) pf.boughtAt.value = todayISO();
+    if (!pf.paid.value) pf.paid.value = pf.price.value;
+  }
+});
+
+pf.paid.addEventListener("input", () => formatMoneyInput(pf.paid));
+
+function listOptions() {
+  return (state.wishlists || []).map((l) => ({ value: l.id, label: l.nombre }));
+}
+
 function categoryOptions() {
   return [
     { value: "", label: "Sin categoría" },
@@ -773,13 +1024,16 @@ function categoryOptions() {
 function groupOptions() {
   return [
     { value: "", label: "Ninguno (producto suelto)" },
-    ...state.groups.map((g) => ({ value: g.id, label: g.nombre, count: membersOf(g.id).length })),
+    ...visibleGroups().map((g) => ({ value: g.id, label: g.nombre, count: listMembersOf(g.id).length })),
     { value: "__new__", label: "＋ Nuevo grupo", special: true },
   ];
 }
 
 function snapshot() {
-  return JSON.stringify([pf.name.value, pf.price.value, pf.category.value, pf.link.value, pf.image.value, pf.group.value]);
+  return JSON.stringify([
+    pf.name.value, pf.price.value, pf.category.value, pf.link.value, pf.image.value, pf.group.value,
+    pf.list.value, pf.bought.checked, pf.boughtAt.value, pf.paid.value,
+  ]);
 }
 
 function openProductForm(product = null) {
@@ -801,6 +1055,16 @@ function openProductForm(product = null) {
 
   pf.group.setOptions(groupOptions());
   pf.group.setValue(product?.group_id ?? "");
+
+  const lists = hasLists();
+  $("#fListField").hidden = !lists || state.wishlists.length < 2;
+  $("#fBoughtField").hidden = !lists;
+  pf.list.setOptions(listOptions());
+  pf.list.setValue(product?.wishlist_id ?? state.listId ?? "");
+  pf.bought.checked = Boolean(product?.comprado);
+  pf.boughtAt.value = product?.comprado_at || "";
+  pf.paid.value = product?.comprado ? thousands.format(paidOf(product)) : "";
+  $("#fBoughtDetails").hidden = !pf.bought.checked;
 
   for (const el of [pf.name, pf.price]) el.classList.remove("invalid");
   $("#productSave").classList.remove("loading");
@@ -857,7 +1121,7 @@ function updateImage() {
       img.onerror = null;
       img.src = PLACEHOLDER_IMAGE;
     };
-    img.src = url;
+    img.src = resolveImage(url);
   } else {
     img.removeAttribute("src");
   }
@@ -876,9 +1140,7 @@ pf.name.addEventListener("input", () => {
 });
 
 pf.price.addEventListener("input", () => {
-  const digits = pf.price.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
-  pf.price.value = digits ? thousands.format(Number(digits)) : "";
-  pf.price.classList.remove("invalid");
+  formatMoneyInput(pf.price);
   updatePreview();
 });
 
@@ -999,6 +1261,15 @@ $("#productForm").addEventListener("submit", async (e) => {
     group_id: pf.group.value ? Number(pf.group.value) : null,
   };
 
+  if (hasLists()) {
+    row.wishlist_id = Number(pf.list.value) || state.listId;
+    row.comprado = pf.bought.checked;
+    row.comprado_at = pf.bought.checked ? pf.boughtAt.value || todayISO() : null;
+    row.precio_pagado = pf.bought.checked
+      ? (pf.paid.value.trim() ? parsePrice(pf.paid.value) : row.precio)
+      : null;
+  }
+
   const saveBtn = $("#productSave");
   saveBtn.classList.add("loading");
 
@@ -1025,8 +1296,24 @@ $("#productForm").addEventListener("submit", async (e) => {
     removeStoredImage(editing.imagen).catch(() => {});
   }
 
-  if (!editing && state.tab !== "products") setTab("products");
-  flashCard(`#productGrid [data-id="${result.data.id}"]`);
+  const saved = result.data;
+  const otherList = hasLists() && saved.wishlist_id !== state.listId
+    ? state.wishlists.find((l) => l.id === saved.wishlist_id)
+    : null;
+
+  if (otherList) {
+    toast(`Guardado en la lista “${otherList.nombre}”`);
+    return;
+  }
+
+  if (saved.comprado && !editing?.comprado) {
+    confetti();
+    setTab("bought");
+  } else if (!saved.comprado && state.tab !== "products") {
+    setTab("products");
+  }
+
+  flashCard(`#productGrid [data-id="${saved.id}"], #boughtGrid [data-id="${saved.id}"]`);
   toast(editing ? "Cambios guardados" : "Producto agregado");
 });
 
@@ -1053,11 +1340,12 @@ const gf = {
   initial: "",
   name: $("#gName"),
   collage: $("#gCollage"),
+  isSet: $("#gSet"),
   search: $("#gSearch"),
 };
 
 function groupCard(g, i) {
-  const members = membersOf(g.id);
+  const members = listMembersOf(g.id);
   const card = document.createElement("div");
   card.className = "cart-item";
   card.dataset.id = g.id;
@@ -1070,6 +1358,13 @@ function groupCard(g, i) {
       : imgTag(members[0]?.imagen, g.nombre);
 
   const min = members.length ? Math.min(...members.map((m) => m.precio)) : 0;
+  const isSet = isSetGroup(g);
+  const priceText = !members.length
+    ? "Sin productos"
+    : isSet ? "Total " + formatCurrency(setTotal(members)) : "Desde " + formatCurrency(min);
+  const countText = isSet
+    ? `${members.length} ${members.length === 1 ? "pieza" : "piezas"}`
+    : `${members.length} ${members.length === 1 ? "variante" : "variantes"}`;
 
   card.innerHTML = `
     <div class="card-actions">
@@ -1078,10 +1373,10 @@ function groupCard(g, i) {
     ${image}
     <div class="item-title">${esc(g.nombre)}</div>
     <div class="chips">
-      <span class="item-source">${members.length} ${members.length === 1 ? "variante" : "variantes"}</span>
+      <span class="item-source">${countText}</span>
       ${members.length < 2 ? '<span class="chip-variant">Necesita 2 o más</span>' : ""}
     </div>
-    <div class="item-price">${members.length ? "Desde " + formatCurrency(min) : "Sin productos"}</div>
+    <div class="item-price">${priceText}</div>
   `;
 
   card.addEventListener("click", (e) => {
@@ -1096,22 +1391,30 @@ function groupCard(g, i) {
   return card;
 }
 
+/** Grupos con productos en la lista actual, más los que aún están vacíos. */
+function visibleGroups() {
+  return state.groups.filter((g) => listMembersOf(g.id).length > 0 || membersOf(g.id).length === 0);
+}
+
 function renderGroups() {
   groupGrid.innerHTML = "";
-  state.groups.forEach((g, i) => groupGrid.appendChild(groupCard(g, i)));
-  $("#groupsEmpty").hidden = state.groups.length > 0;
+  const groups = visibleGroups();
+  groups.forEach((g, i) => groupGrid.appendChild(groupCard(g, i)));
+  $("#groupsEmpty").hidden = groups.length > 0;
 }
 
 function gSnapshot() {
-  return JSON.stringify([gf.name.value, gf.collage.checked, [...gf.selected].sort()]);
+  return JSON.stringify([gf.name.value, gf.collage.checked, gf.isSet.checked, [...gf.selected].sort()]);
 }
 
 function openGroupForm(group = null) {
   gf.editing = group;
   gf.name.value = group?.nombre || "";
   gf.collage.checked = Boolean(group?.collage);
+  gf.isSet.checked = isSetGroup(group);
+  $("#gSetRow").hidden = !hasGroupMode();
   gf.search.value = "";
-  gf.selected = new Set(group ? membersOf(group.id).map((p) => p.id) : []);
+  gf.selected = new Set(group ? listMembersOf(group.id).map((p) => p.id) : []);
   gf.name.classList.remove("invalid");
 
   $("#groupModalTitle").textContent = group ? "Editar grupo" : "Nuevo grupo";
@@ -1142,7 +1445,7 @@ function renderPicker() {
   picker.innerHTML = "";
 
   // Seleccionados primero
-  const list = state.products
+  const list = listItems()
     .filter((p) => !q || p.nombre.toLowerCase().includes(q))
     .sort((a, b) => Number(gf.selected.has(b.id)) - Number(gf.selected.has(a.id)));
 
@@ -1191,6 +1494,7 @@ $("#groupForm").addEventListener("submit", async (e) => {
   try {
     let id = gf.editing?.id;
     const fields = { nombre, collage: gf.collage.checked };
+    if (hasGroupMode()) fields.modo = gf.isSet.checked ? "conjunto" : "variantes";
 
     if (id) {
       const { error } = await supabase.from("product_groups").update(fields).eq("id", id);
@@ -1202,7 +1506,7 @@ $("#groupForm").addEventListener("submit", async (e) => {
     }
 
     const selected = [...gf.selected];
-    const removed = membersOf(id).map((p) => p.id).filter((pid) => !gf.selected.has(pid));
+    const removed = listMembersOf(id).map((p) => p.id).filter((pid) => !gf.selected.has(pid));
 
     if (selected.length) {
       const { error } = await supabase.from("products").update({ group_id: id }).in("id", selected);
@@ -1393,12 +1697,241 @@ $("#categoryForm").addEventListener("submit", async (e) => {
 
 
 // =========================================================
+// LISTAS
+// =========================================================
+
+const wishlistList = $("#wishlistList");
+let wishlistSortable = null;
+
+async function createWishlist(nombre, { switchTo = false } = {}) {
+  let slug = slugify(nombre);
+  let n = 2;
+  while (state.wishlists.some((l) => l.slug === slug)) slug = `${slugify(nombre)}-${n++}`;
+
+  const sort_order = Math.max(0, ...state.wishlists.map((l) => l.sort_order || 0)) + 10;
+  const { data, error } = await supabase
+    .from("wishlists")
+    .insert({ slug, nombre, sort_order })
+    .select()
+    .single();
+
+  if (error) {
+    toast(errorText(error), { type: "error" });
+    return null;
+  }
+
+  state.wishlists.push(data);
+  if (switchTo) {
+    switchList(data.id);
+    setTab("products");
+  } else {
+    renderAll();
+  }
+  toast(`Lista “${nombre}” creada`);
+  return data;
+}
+
+function renderWishlists() {
+  if (!hasLists()) return;
+  wishlistList.innerHTML = "";
+  const base = new URL("../", location.href);
+
+  state.wishlists.forEach((l, i) => {
+    const items = state.products.filter((p) => p.wishlist_id === l.id);
+    const bought = items.filter((p) => p.comprado).length;
+    const url = new URL(base);
+    if (i > 0) url.searchParams.set("lista", l.slug);
+
+    const row = document.createElement("div");
+    row.className = "list-row";
+    row.dataset.id = l.id;
+    row.style.setProperty("--i", i);
+    row.innerHTML = `
+      <span class="handle" title="Arrastra para ordenar">${ICON.grip}</span>
+      <div class="list-main">
+        <strong>${esc(l.nombre)}${i === 0 ? ' <span class="count-pill">Principal</span>' : ""}${isLocked(l) ? ' <span class="count-pill locked-pill">Bloqueada</span>' : ""}</strong>
+        <small>${items.length - bought} pendientes · ${bought} comprados</small>
+        <br><a href="${esc(url.href)}" target="_blank" rel="noopener">${esc(url.pathname + url.search)}</a>
+      </div>
+      ${hasLock() ? `<button class="card-btn${isLocked(l) ? " is-locked" : ""}" type="button" data-action="lock" title="${isLocked(l) ? "Desbloquear" : "Bloquear (meta)"}" aria-label="${isLocked(l) ? "Desbloquear" : "Bloquear"}">${isLocked(l) ? ICON.lock : ICON.unlock}</button>` : ""}
+      <button class="card-btn" type="button" data-action="copy" title="Copiar link" aria-label="Copiar link">${ICON.copy}</button>
+      <button class="card-btn" type="button" data-action="edit" title="Editar" aria-label="Editar">${ICON.edit}</button>
+      <button class="card-btn danger" type="button" data-action="delete" title="Eliminar" aria-label="Eliminar">${ICON.trash}</button>
+    `;
+
+    row.addEventListener("click", async (e) => {
+      const action = e.target.closest("[data-action]")?.dataset.action;
+      if (action === "copy") {
+        try {
+          await navigator.clipboard.writeText(url.href);
+          toast("Link copiado");
+        } catch {
+          toast(url.href);
+        }
+      }
+      if (action === "lock") toggleLock(l);
+      if (action === "edit") editWishlist(l);
+      if (action === "delete") deleteWishlist(l, items.length);
+    });
+
+    wishlistList.appendChild(row);
+  });
+
+  setupWishlistSort();
+}
+
+async function setupWishlistSort() {
+  try {
+    const Sortable = await loadSortable();
+    wishlistSortable?.destroy();
+    wishlistSortable = Sortable.create(wishlistList, {
+      handle: ".handle",
+      animation: 200,
+      ghostClass: "sortable-ghost",
+      onEnd: saveWishlistOrder,
+    });
+  } catch {}
+}
+
+async function saveWishlistOrder() {
+  const ids = $$(".list-row", wishlistList).map((el) => Number(el.dataset.id));
+  const byId = new Map(state.wishlists.map((l) => [l.id, l]));
+  state.wishlists = ids.map((id, i) => ({ ...byId.get(id), sort_order: (i + 1) * 10 }));
+
+  const { error } = await supabase
+    .from("wishlists")
+    .upsert(state.wishlists.map(({ id, slug, nombre, sort_order }) => ({ id, slug, nombre, sort_order })));
+
+  if (error) {
+    toast(errorText(error), { type: "error" });
+    await reload();
+  } else {
+    renderAll();
+    toast("Orden guardado");
+  }
+}
+
+async function toggleLock(l) {
+  const lock = !isLocked(l);
+
+  if (lock && state.wishlists.filter((x) => !isLocked(x) && x.id !== l.id).length === 0) {
+    const ok = await confirmDialog({
+      title: "¿Bloquear todas tus listas?",
+      message: "Si bloqueas esta, tu página no mostrará ningún producto: solo metas bloqueadas.",
+      confirmText: "Bloquear igual",
+    });
+    if (!ok) return;
+  }
+
+  const { error } = await supabase.from("wishlists").update({ bloqueada: lock }).eq("id", l.id);
+  if (error) return toast(errorText(error), { type: "error" });
+  await reload();
+
+  const undo = await toast(lock ? `“${l.nombre}” bloqueada: nadie puede abrirla` : `“${l.nombre}” desbloqueada`, {
+    action: "Deshacer",
+  });
+  if (undo) {
+    const { error: err } = await supabase.from("wishlists").update({ bloqueada: !lock }).eq("id", l.id);
+    if (err) toast(errorText(err), { type: "error" });
+    await reload();
+  }
+}
+
+$("#lockedNoteBtn").addEventListener("click", () => {
+  const l = currentList();
+  if (l) toggleLock(l);
+});
+
+const listModal = $("#listModal");
+let listTarget = null;
+
+function editWishlist(l) {
+  listTarget = l;
+  $("#lName").value = l.nombre;
+  $("#lDesc").value = l.descripcion || "";
+  $("#lLockedRow").hidden = !hasLock();
+  $("#lLocked").checked = isLocked(l);
+  $("#lName").classList.remove("invalid");
+  openModal(listModal);
+  setTimeout(() => $("#lName").focus(), 60);
+}
+
+$("#listForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const nombre = $("#lName").value.trim();
+  if (!nombre) {
+    $("#lName").classList.remove("invalid");
+    void $("#lName").offsetWidth;
+    $("#lName").classList.add("invalid");
+    return;
+  }
+
+  const btn = $("#lSave");
+  btn.classList.add("loading");
+  const { error } = await supabase
+    .from("wishlists")
+    .update({
+      nombre,
+      descripcion: $("#lDesc").value.trim() || null,
+      ...(hasLock() ? { bloqueada: $("#lLocked").checked } : {}),
+    })
+    .eq("id", listTarget.id);
+  btn.classList.remove("loading");
+
+  if (error) return toast(errorText(error), { type: "error" });
+  closeModal(listModal);
+  await reload();
+  toast("Lista actualizada");
+});
+
+async function deleteWishlist(l, count) {
+  if (state.wishlists.length < 2) {
+    return toast("Necesitas al menos una lista.", { type: "error" });
+  }
+
+  const target = state.wishlists.find((x) => x.id !== l.id);
+  const ok = await confirmDialog({
+    title: "¿Eliminar lista?",
+    message: count
+      ? `Sus ${count} productos no se borran: pasan a la lista “${target.nombre}”.`
+      : `Se eliminará la lista “${l.nombre}”.`,
+  });
+  if (!ok) return;
+
+  if (count) {
+    const { error } = await supabase.from("products").update({ wishlist_id: target.id }).eq("wishlist_id", l.id);
+    if (error) return toast(errorText(error), { type: "error" });
+  }
+
+  const { error } = await supabase.from("wishlists").delete().eq("id", l.id);
+  if (error) return toast(errorText(error), { type: "error" });
+
+  await reload();
+  toast("Lista eliminada");
+}
+
+$("#wishlistForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#wishlistInput");
+  const nombre = input.value.trim();
+  if (!nombre) {
+    input.classList.remove("invalid");
+    void input.offsetWidth;
+    input.classList.add("invalid");
+    return;
+  }
+  if (await createWishlist(nombre)) input.value = "";
+});
+
+
+// =========================================================
 // ATAJOS
 // =========================================================
 
 $("#newProductBtn").addEventListener("click", () => openProductForm());
 $("#fabBtn").addEventListener("click", () => {
   if (state.tab === "groups") openGroupForm();
+  else if (state.tab === "lists") $("#wishlistInput").focus();
   else openProductForm();
 });
 
@@ -1477,10 +2010,12 @@ async function enterApp(session) {
 
   $("#sessionInfo").textContent = session.user.email;
   showView("appView");
-  setTab(state.tab);
+  const savedTab = state.tab;
+  setTab(savedTab === "bought" || savedTab === "lists" ? "products" : savedTab);
 
   productGrid.innerHTML = '<div class="cart-item skeleton"></div>'.repeat(4);
   await reload();
+  setTab(savedTab);
 
   if (location.hash === "#nuevo") {
     history.replaceState(null, "", location.pathname);

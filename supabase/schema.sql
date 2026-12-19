@@ -1,7 +1,10 @@
 -- =========================================================
 --  WISHLIST · Esquema de Supabase
 --  Pega TODO este archivo en Supabase > SQL Editor > New query > Run.
---  Se puede ejecutar varias veces sin romper nada.
+--
+--  ⚠️ Solo se ejecuta UNA VEZ, al crear el proyecto.
+--  Si algún día lo vuelves a ejecutar, ejecuta después otra vez
+--  03-bloqueo.sql: si no, las listas bloqueadas quedarían visibles.
 -- =========================================================
 
 

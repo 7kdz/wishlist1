@@ -26,8 +26,6 @@
   <link rel="stylesheet" href="./styles.css" />
 
   <script src="./config.js"></script>
-  <!-- Respaldo: solo se usa si Supabase no está configurado -->
-  <script src="./data.js"></script>
 </head>
 
 <body>
@@ -266,48 +264,13 @@
 
     // ======================================================
     // CARGA DE DATOS
-    //   1. Supabase (si config.js tiene datos)
-    //   2. Última copia guardada (para abrir sin internet)
-    //   3. data.js (modo antiguo)
+    //   1. Última copia guardada (se ve al instante y sin internet)
+    //   2. Supabase (actualiza con lo último)
     // ======================================================
 
-    const cfg = window.WISHLIST_CONFIG || {};
-    const useSupabase = Boolean(cfg.supabaseUrl && cfg.supabaseKey);
-
-    function legacyData() {
-      const products = typeof PRODUCTOS !== "undefined" ? PRODUCTOS : [];
-
-      const categories = [
-        ["glauser", "Glauser"], ["mercadolibre", "MercadoLibre"], ["apple", "Apple"],
-        ["adidas", "Adidas"], ["yamaha", "Yamaha"], ["honda", "Honda"], ["jbl", "JBL"],
-        ["hp", "HP"], ["unknown", "No original"],
-      ].map(([slug, label]) => ({ slug, label }));
-
-      const groups = [
-        { id: 1, nombre: "AirPods", collage: false, ids: [3, 4] },
-        { id: 2, nombre: "Licras", collage: false, ids: [11, 12] },
-        { id: 3, nombre: "Tenis de entrenamiento Dropset Control", collage: false, ids: [20, 21] },
-        { id: 4, nombre: "Tenis Rapidmove Go M", collage: false, ids: [22, 23] },
-      ];
-
-      return {
-        categories,
-        groups,
-        wishlists: null,
-        products: products.map(p => normalizeProduct({
-          ...p,
-          group_id: groups.find(g => g.ids.includes(p.id))?.id ?? null,
-        })),
-      };
-    }
+    let loadFailed = false;
 
     async function init() {
-      if (!useSupabase) {
-        setData(legacyData());
-        return;
-      }
-
-      // Mostrar al instante lo último guardado, luego actualizar
       const cached = readCache();
       if (cached) setData(cached);
 
@@ -316,7 +279,10 @@
         setData(await fetchAll());
       } catch (error) {
         console.warn("No se pudo cargar desde Supabase:", error);
-        if (!cached) setData(legacyData());
+        if (!cached) {
+          loadFailed = true;
+          setData({ categories: [], products: [], groups: [], wishlists: null });
+        }
       }
     }
 
@@ -736,7 +702,9 @@
 
       const pendingCount = cart.children.length;
       emptyState.hidden = count > 0;
-      emptyState.textContent = pendingCount === 0
+      emptyState.textContent = loadFailed
+        ? "No se pudo cargar la lista. Revisa tu conexión y recarga."
+        : pendingCount === 0
         ? (listProducts.length ? "¡Lo compraste todo! 🎉" : "Esta lista está vacía por ahora.")
         : "No hay productos que coincidan.";
     }

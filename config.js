@@ -10,7 +10,7 @@
 //
 //  ⚠️ NUNCA pongas aquí la clave "secret" ni la "service_role".
 //
-//  Mientras estén vacías, la página sigue usando data.js como antes.
+//  Sin ellas la página no puede cargar la lista.
 // =========================================================
 
 window.WISHLIST_CONFIG = {
